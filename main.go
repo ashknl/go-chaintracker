@@ -81,6 +81,18 @@ func main() {
 			Name:        "listusers",
 			Description: "Lists all registered users",
 		},
+		{
+			Name:        "deleteuser",
+			Description: "Deletes a user",
+			Options: []*discordgo.ApplicationCommandOption{
+				{
+					Type:        discordgo.ApplicationCommandOptionString,
+					Name:        "username",
+					Description: "The username to delete",
+					Required:    true,
+				},
+			},
+		},
 	}
 	registeredCommands, err := dg.ApplicationCommandBulkOverwrite(dg.State.User.ID, "", commands)
 	if err != nil {
@@ -177,6 +189,30 @@ func interactionCreate(s *discordgo.Session, i *discordgo.InteractionCreate, db 
 			})
 			if err != nil {
 				log.Println("Error responding to slash command /listusers :", err)
+			}
+		case "deleteuser":
+			// Get the username from the options
+			var username string
+			for _, option := range i.ApplicationCommandData().Options {
+				if option.Name == "username" {
+					username = option.StringValue()
+				}
+			}
+			err := database.DeleteUser(db, username)
+			var content string
+			if err != nil {
+				content = fmt.Sprintf("Error deleting user: %v", err)
+			} else {
+				content = fmt.Sprintf("User %s deleted successfully", username)
+			}
+			err = s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+				Type: discordgo.InteractionResponseChannelMessageWithSource,
+				Data: &discordgo.InteractionResponseData{
+					Content: content,
+				},
+			})
+			if err != nil {
+				log.Println("Error responding to slash command /deleteuser :", err)
 			}
 		}
 	}

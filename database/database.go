@@ -61,3 +61,15 @@ func GetUsers(db *sql.DB) ([]string, error) {
 	}
 	return users, nil
 }
+
+func DeleteUser(db *sql.DB, username string) error {
+	statement, err := db.Prepare("DELETE FROM users WHERE username = ?")
+	if err != nil {
+		return err
+	}
+	_, err = statement.Exec(username)
+	if err != nil {
+		return err
+	}
+	return nil
+}
