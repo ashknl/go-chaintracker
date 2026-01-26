@@ -7,8 +7,10 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"discordbot/database"
+	"discordbot/monitor"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -41,7 +43,6 @@ func main() {
 		interactionCreate(s, i, db)
 	})
 
-	// In this example, we only care about receiving events.
 	dg.Identify.Intents = discordgo.IntentsGuildMessages
 
 	// Open a websocket connection to Discord and begin listening.
@@ -49,6 +50,68 @@ func main() {
 	if err != nil {
 		log.Fatalf("Error opening connection: %v", err)
 	}
+
+	// Start a goroutine to send messages periodically
+	// nolint:all
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			log.Println("Executing check....")
+			users, err := database.GetUsers(db)
+			if err != nil {
+				log.Println("Error getting users:", err)
+				continue
+			}
+
+			updates, err := monitor.CheckForUpdates(users)
+			if err != nil {
+				log.Println("Error checking for updates:", err)
+				continue
+			}
+
+			channelID, err := database.GetChannel(db)
+			if err != nil {
+				log.Println("Error getting channel:", err)
+				continue
+			}
+
+			if channelID != "" {
+				for _, update := range updates {
+					embed := &discordgo.MessageEmbed{
+						Title: "New Action Found!",
+						Color: 0x00FFFF, // Cyan Blue
+						Fields: []*discordgo.MessageEmbedField{
+							{
+								Name:   "TxHash",
+								Value:  update.TxHash,
+								Inline: false,
+							},
+							{
+								Name:   "From",
+								Value:  update.From,
+								Inline: true,
+							},
+							{
+								Name:   "To",
+								Value:  update.To,
+								Inline: true,
+							},
+							{
+								Name:   "Data",
+								Value:  fmt.Sprintf("```%s```", update.Data),
+								Inline: false,
+							},
+						},
+					}
+					_, err := dg.ChannelMessageSendEmbed(channelID, embed)
+					if err != nil {
+						log.Println("Error sending message:", err)
+					}
+				}
+			}
+		}
+	}()
 
 	// Register the slash command
 	log.Println("Adding commands...")
@@ -92,6 +155,22 @@ func main() {
 					Required:    true,
 				},
 			},
+		},
+		{
+			Name:        "setchannel",
+			Description: "Sets the channel for alerts",
+			Options: []*discordgo.ApplicationCommandOption{
+				{
+					Type:        discordgo.ApplicationCommandOptionChannel,
+					Name:        "channel",
+					Description: "The channel to send alerts to",
+					Required:    true,
+				},
+			},
+		},
+		{
+			Name:        "removechannel",
+			Description: "Removes the channel for alerts",
 		},
 	}
 	registeredCommands, err := dg.ApplicationCommandBulkOverwrite(dg.State.User.ID, "", commands)
@@ -213,6 +292,47 @@ func interactionCreate(s *discordgo.Session, i *discordgo.InteractionCreate, db 
 			})
 			if err != nil {
 				log.Println("Error responding to slash command /deleteuser :", err)
+			}
+		case "setchannel":
+			// Get the channel from the options
+			var channelID string
+			for _, option := range i.ApplicationCommandData().Options {
+				if option.Name == "channel" {
+					channelID = option.ChannelValue(s).ID
+				}
+			}
+			err := database.SetChannel(db, channelID)
+			var content string
+			if err != nil {
+				content = fmt.Sprintf("Error setting channel: %v", err)
+			} else {
+				content = fmt.Sprintf("Channel <#%s> set successfully", channelID)
+			}
+			err = s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+				Type: discordgo.InteractionResponseChannelMessageWithSource,
+				Data: &discordgo.InteractionResponseData{
+					Content: content,
+				},
+			})
+			if err != nil {
+				log.Println("Error responding to slash command /setchannel :", err)
+			}
+		case "removechannel":
+			err := database.RemoveChannel(db)
+			var content string
+			if err != nil {
+				content = fmt.Sprintf("Error removing channel: %v", err)
+			} else {
+				content = "Channel removed successfully"
+			}
+			err = s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+				Type: discordgo.InteractionResponseChannelMessageWithSource,
+				Data: &discordgo.InteractionResponseData{
+					Content: content,
+				},
+			})
+			if err != nil {
+				log.Println("Error responding to slash command /removechannel :", err)
 			}
 		}
 	}
