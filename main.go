@@ -80,7 +80,6 @@ func main() {
 
 func ready(s *discordgo.Session, event *discordgo.Ready) {
 	// Set the bot's presence.
-	s.UpdateStatus(0, "Echoing your messages!")
 	log.Println("Bot is ready!")
 }
 
