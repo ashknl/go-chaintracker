@@ -1,20 +1,30 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"discordbot/database"
+
 	"github.com/bwmarrin/discordgo"
 )
 
 func main() {
+	// Initialize database
+	db, err := database.InitDB()
+	if err != nil {
+		log.Fatalf("Error initializing database: %v", err)
+	}
+	defer db.Close()
 	// Prompt for the bot token
 	fmt.Print("Enter your Discord bot token: ")
 	var token string
-	_, err := fmt.Scanln(&token)
+
+	_, err = fmt.Scanln(&token)
 	if err != nil {
 		log.Fatalf("Failed to read token: %v", err)
 	}
@@ -27,7 +37,9 @@ func main() {
 
 	// Register the messageCreate func as a callback for messageCreate events.
 	dg.AddHandler(ready)
-	dg.AddHandler(interactionCreate)
+	dg.AddHandler(func(s *discordgo.Session, i *discordgo.InteractionCreate) {
+		interactionCreate(s, i, db)
+	})
 
 	// In this example, we only care about receiving events.
 	dg.Identify.Intents = discordgo.IntentsGuildMessages
@@ -52,6 +64,22 @@ func main() {
 					Required:    true,
 				},
 			},
+		},
+		{
+			Name:        "adduser",
+			Description: "Adds a new user",
+			Options: []*discordgo.ApplicationCommandOption{
+				{
+					Type:        discordgo.ApplicationCommandOptionString,
+					Name:        "username",
+					Description: "The username to add",
+					Required:    true,
+				},
+			},
+		},
+		{
+			Name:        "listusers",
+			Description: "Lists all registered users",
 		},
 	}
 	registeredCommands, err := dg.ApplicationCommandBulkOverwrite(dg.State.User.ID, "", commands)
@@ -83,9 +111,10 @@ func ready(s *discordgo.Session, event *discordgo.Ready) {
 	log.Println("Bot is ready!")
 }
 
-func interactionCreate(s *discordgo.Session, i *discordgo.InteractionCreate) {
+func interactionCreate(s *discordgo.Session, i *discordgo.InteractionCreate, db *sql.DB) {
 	if i.Type == discordgo.InteractionApplicationCommand {
-		if i.ApplicationCommandData().Name == "echo" {
+		switch i.ApplicationCommandData().Name {
+		case "echo":
 			// Get the message from the options
 			var message string
 			for _, option := range i.ApplicationCommandData().Options {
@@ -101,7 +130,53 @@ func interactionCreate(s *discordgo.Session, i *discordgo.InteractionCreate) {
 			})
 			if err != nil {
 				log.Println("Error responding to slash command:", err)
+			}
+		case "adduser":
+			// Get the username from the options
+			var username string
+			for _, option := range i.ApplicationCommandData().Options {
+				if option.Name == "username" {
+					username = option.StringValue()
+				}
+			}
 
+			log.Println("adding user with username: ", username)
+
+			err := database.AddUser(db, username)
+			var content string
+			if err != nil {
+				content = fmt.Sprintf("Error adding user: %v", err)
+			} else {
+				content = fmt.Sprintf("User %s added successfully", username)
+			}
+			err = s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+				Type: discordgo.InteractionResponseChannelMessageWithSource,
+				Data: &discordgo.InteractionResponseData{
+					Content: content,
+				},
+			})
+			if err != nil {
+				log.Println("Error responding to slash command /adduser :", err)
+			}
+		case "listusers":
+			users, err := database.GetUsers(db)
+			var content string
+			if err != nil {
+				content = fmt.Sprintf("Error getting users: %v", err)
+			} else {
+				content = "Registered users:\n"
+				for _, user := range users {
+					content += fmt.Sprintf("- %s\n", user)
+				}
+			}
+			err = s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+				Type: discordgo.InteractionResponseChannelMessageWithSource,
+				Data: &discordgo.InteractionResponseData{
+					Content: content,
+				},
+			})
+			if err != nil {
+				log.Println("Error responding to slash command /listusers :", err)
 			}
 		}
 	}
