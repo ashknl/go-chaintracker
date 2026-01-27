@@ -21,10 +21,11 @@ type ApiResponse struct {
 }
 
 type Update struct {
-	Data   string
-	TxHash string
-	From   string
-	To     string
+	Username string
+	Data     string
+	TxHash   string
+	From     string
+	To       string
 }
 
 func CheckForUpdates(usernames []string) ([]Update, error) {
@@ -46,18 +47,19 @@ func CheckForUpdates(usernames []string) ([]Update, error) {
 
 		if len(apiResponse.Actions) > 0 {
 			action := apiResponse.Actions[0]
-			log.Println("recieved action: ", action)
+			// log.Println("recieved action: ", action)
 			createdAt, err := time.Parse(time.RFC3339, action.Timestamp)
 			if err != nil {
 				return nil, err
 			}
 
-			if time.Since(createdAt) < 200*time.Minute && action.From != username && action.Data != "" {
+			if time.Since(createdAt) < 5*time.Minute && action.From != username && action.Data != "" {
 				updates = append(updates, Update{
-					Data:   action.Data,
-					TxHash: action.TxHash,
-					From:   action.From,
-					To:     action.To,
+					Username: username,
+					Data:     action.Data,
+					TxHash:   action.TxHash,
+					From:     action.From,
+					To:       action.To,
 				})
 			}
 		}

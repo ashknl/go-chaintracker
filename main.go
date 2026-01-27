@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"discordbot/cache"
 	"discordbot/database"
 	"discordbot/monitor"
 
@@ -16,6 +17,9 @@ import (
 )
 
 func main() {
+	// Initialize cache
+	txCache := cache.NewCache()
+
 	// Initialize database
 	db, err := database.InitDB()
 	if err != nil {
@@ -57,7 +61,11 @@ func main() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
+			log.Println("-----------------------")
 			log.Println("Executing check....")
+			log.Println("-----------------------")
+			log.Println()
+
 			users, err := database.GetUsers(db)
 			if err != nil {
 				log.Println("Error getting users:", err)
@@ -76,37 +84,50 @@ func main() {
 				continue
 			}
 
+			log.Println("Length of updates:", len(updates))
+
 			if channelID != "" {
 				for _, update := range updates {
-					embed := &discordgo.MessageEmbed{
-						Title: "New Action Found!",
-						Color: 0x00FFFF, // Cyan Blue
-						Fields: []*discordgo.MessageEmbedField{
-							{
-								Name:   "TxHash",
-								Value:  update.TxHash,
-								Inline: false,
+					log.Println("---------------------------------")
+					log.Println(update.Username, update.TxHash)
+					log.Printf("Hash: %s in cache:%v", update.TxHash, txCache.Exists(update.TxHash))
+					log.Println("---------------------------------")
+					log.Println()
+
+					if !txCache.Exists(update.TxHash) {
+						log.Println("sending embed for ", update.Username, update.TxHash)
+						log.Println()
+						embed := &discordgo.MessageEmbed{
+							Title: "New Action Found!",
+							Color: 0x00FFFF, // Cyan Blue
+							Fields: []*discordgo.MessageEmbedField{
+								{
+									Name:   "TxHash",
+									Value:  update.TxHash,
+									Inline: false,
+								},
+								{
+									Name:   "From",
+									Value:  update.From,
+									Inline: true,
+								},
+								{
+									Name:   "To",
+									Value:  update.To,
+									Inline: true,
+								},
+								{
+									Name:   "Data",
+									Value:  fmt.Sprintf("```%s```", update.Data),
+									Inline: false,
+								},
 							},
-							{
-								Name:   "From",
-								Value:  update.From,
-								Inline: true,
-							},
-							{
-								Name:   "To",
-								Value:  update.To,
-								Inline: true,
-							},
-							{
-								Name:   "Data",
-								Value:  fmt.Sprintf("```%s```", update.Data),
-								Inline: false,
-							},
-						},
-					}
-					_, err := dg.ChannelMessageSendEmbed(channelID, embed)
-					if err != nil {
-						log.Println("Error sending message:", err)
+						}
+						_, err := dg.ChannelMessageSendEmbed(channelID, embed)
+						if err != nil {
+							log.Println("Error sending message:", err)
+						}
+						txCache.Add(update.TxHash, 5*time.Minute)
 					}
 				}
 			}
